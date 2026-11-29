@@ -44,64 +44,68 @@ def parse-name [name: string] {
 # p<pid>, c<command>, u<uid>, f<fd>, P<protocol>, n<name>, T<state>.
 # A file's fields follow its `f`, so the row is held in `current` until the
 # next file or process starts.
+# `generate` emits each finished file as it folds the lsof lines, so rows are
+# never copied into a growing list. The trailing fake process flushes the last file.
 def lsof-rows [args: list<string>] {
-    mut pid: int = 0
-    mut process = ""
-    mut uid: int = 0
-    mut current: any = null
-    mut rows = []
-
-    for line in (^lsof ...$args | lines) {
-        if ($line | is-empty) { continue }
-        let field = ($line | str substring 0..0)
-        let value = ($line | str substring 1..)
-        match $field {
-            "p" => {
-                if $current != null { $rows = ($rows | append $current) }
-                $current = null
-                $pid = ($value | into int)
-            }
-            "c" => { $process = $value }
-            "u" => { $uid = ($value | into int) }
-            "f" => {
-                if $current != null { $rows = ($rows | append $current) }
-                $current = {
-                    proto: ""
-                    address: null
-                    port: null
-                    remote_address: null
-                    remote_port: null
-                    state: null
-                    pid: $pid
-                    process: $process
-                    uid: $uid
+    let initial = { pid: 0, process: "", uid: 0, current: null }
+    ^lsof ...$args
+    | lines
+    | append "p0"
+    | generate {|line, state|
+        if ($line | is-empty) {
+            { next: $state }
+        } else {
+            let field = ($line | str substring 0..0)
+            let value = ($line | str substring 1..)
+            mut st = $state
+            mut emit: any = null
+            match $field {
+                "p" => {
+                    if $st.current != null { $emit = $st.current }
+                    $st = ($st | upsert current null | upsert pid ($value | into int))
                 }
-            }
-            "P" => {
-                if $current != null { $current = ($current | upsert proto $value) }
-            }
-            "n" => {
-                if $current != null {
-                    let endpoint = (parse-name $value)
-                    $current = ($current | merge {
-                        address: $endpoint.address
-                        port: $endpoint.port
-                        remote_address: $endpoint.remote_address
-                        remote_port: $endpoint.remote_port
+                "c" => { $st = ($st | upsert process $value) }
+                "u" => { $st = ($st | upsert uid ($value | into int)) }
+                "f" => {
+                    if $st.current != null { $emit = $st.current }
+                    $st = ($st | upsert current {
+                        proto: ""
+                        address: null
+                        port: null
+                        remote_address: null
+                        remote_port: null
+                        state: null
+                        pid: $st.pid
+                        process: $st.process
+                        uid: $st.uid
                     })
                 }
-            }
-            "T" => {
-                if $current != null and ($value | str starts-with "ST=") {
-                    $current = ($current | upsert state ($value | str substring 3..))
+                "P" => {
+                    if $st.current != null {
+                        $st = ($st | upsert current ($st.current | upsert proto $value))
+                    }
                 }
+                "n" => {
+                    if $st.current != null {
+                        let endpoint = (parse-name $value)
+                        $st = ($st | upsert current ($st.current | merge {
+                            address: $endpoint.address
+                            port: $endpoint.port
+                            remote_address: $endpoint.remote_address
+                            remote_port: $endpoint.remote_port
+                        }))
+                    }
+                }
+                "T" => {
+                    if $st.current != null and ($value | str starts-with "ST=") {
+                        $st = ($st | upsert current ($st.current | upsert state ($value | str substring 3..)))
+                    }
+                }
+                _ => {}
             }
-            _ => {}
+            if $emit == null { { next: $st } } else { { out: $emit, next: $st } }
         }
-    }
-
-    if $current != null { $rows = ($rows | append $current) }
-    $rows
+    } $initial
 }
 
 # Resolve UIDs to login names once each (`lsof -F l` is empty on macOS).

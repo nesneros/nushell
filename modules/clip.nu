@@ -8,9 +8,8 @@ use base.nu
 #
 # Named snippets live in $env.XDG_DATA_HOME/clip.sqlite, one row per name.
 # Each row stores a `format` ("nuon" or "text", for decoding) and a `kind`
-# (just `describe`'s output, for `--list` display). Separate from the plain
-# files `clip_legacy` keeps under $env.XDG_DATA_HOME/clip. Names are 1-64
-# chars of letters/digits/./_/-, starting with a letter or digit.
+# (just `describe`'s output, for `--list` display). Names are 1-64 chars of
+# letters/digits/./_/-, starting with a letter or digit.
 #
 # Uses `osascript` (JavaScript for Automation) + AppKit, no other deps.
 # Values go through osascript's argv, capping a copy at ~500 kB.
