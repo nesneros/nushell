@@ -128,7 +128,10 @@ def check-plugins [] {
     ^rm -f $scratch
 
     let nu_version = (version | get version)
-    for plugin in (plugin list | select name version filename) {
+    # Fresh process: plugin list here is cached from startup, so entries that
+    # add-plugin just re-registered would still show their old paths.
+    let plugins = (^nu -c 'plugin list | select name version filename | to json' | from json)
+    for plugin in $plugins {
         let failure = (try {
             plugin add $plugin.filename --plugin-config $scratch
             null
