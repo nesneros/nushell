@@ -1,12 +1,3 @@
-def "nu-complete pids" [] {
-    {
-        options: { sort: false, completion_algorithm: fuzzy }
-        completions: (
-            ps | each {|p| { value: ($p.pid | into string), description: $p.name } }
-        )
-    }
-}
-
 $env.config.menus ++= [{
     name: pid_menu
     only_buffer_difference: false
